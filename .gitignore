@@ -1,0 +1,10 @@
+.venv/
+venv/
+__pycache__/
+*.pyc
+*.pyo
+out/
+*.pdf
+.DS_Store
+.idea/
+.vscode/

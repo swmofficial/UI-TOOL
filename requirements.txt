@@ -1,0 +1,8 @@
+# The only non-stdlib dependencies.
+# Playwright drives the crawl and extraction; after installing it, fetch the browser:
+#   playwright install chromium
+playwright>=1.40
+
+# WeasyPrint renders the PDF. It is OPTIONAL at runtime -- report.html is always
+# written, and the PDF is skipped with a message if WeasyPrint will not import.
+weasyprint>=60
