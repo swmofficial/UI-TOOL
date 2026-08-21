@@ -22,9 +22,10 @@ from typing import Any, Dict, Iterable, List
 from .schema import SEVERITIES, Finding, findings_payload, health_score, sort_findings
 
 CATEGORY_ORDER = [
-    # Target size leads: it is the only category here that is a conformance failure
-    # against a published standard (WCAG 2.2 SC 2.5.8 AA) rather than a craft finding.
-    "Target size",
+    # Tap targets lead: of everything here, a control someone cannot reliably hit is
+    # the one a visitor actually feels. It is measured against a published standard,
+    # but it is reported as a pitfall, not as a conformance verdict.
+    "Tap targets",
     "Typography",
     "Colour",
     "Spacing and density",
@@ -51,18 +52,18 @@ h1, h2, h3 { line-height: 1.25; margin: 0; }
 .masthead { border-bottom: 3px solid #17202b; padding: 26px 0 18px; margin-bottom: 22px; }
 .tool { font-size: 11px; letter-spacing: .16em; text-transform: uppercase; color: #64748b; }
 .masthead h1 { font-size: 26px; margin: 6px 0 14px; word-break: break-word; }
+/* The money line is the headline: every countable fact, checkable against the page. */
 .money {
-  font-size: 21px; font-weight: 700; padding: 12px 14px; border-radius: 6px;
-  background: #f1f5f9; border-left: 5px solid #17202b; display: inline-block;
+  font-size: 22px; font-weight: 700; line-height: 1.45; padding: 14px 16px;
+  border-radius: 6px; background: #f1f5f9; border-left: 5px solid #17202b;
 }
 .meta { color: #64748b; font-size: 12px; margin-top: 12px; }
-.score { float: right; text-align: center; margin-left: 20px; }
-.score .n { font-size: 46px; font-weight: 800; line-height: 1; }
-.score .l { font-size: 10px; letter-spacing: .14em; text-transform: uppercase; color: #64748b; }
 .stats { display: flex; flex-wrap: wrap; gap: 10px; margin: 0 0 26px; }
 .stat { flex: 1 1 130px; border: 1px solid #e2e8f0; border-radius: 6px; padding: 10px 12px; }
 .stat .n { font-size: 20px; font-weight: 700; }
 .stat .l { font-size: 11px; color: #64748b; text-transform: uppercase; letter-spacing: .07em; }
+.stat.score-stat { background: #f8fafc; }
+.stat.score-stat .n { color: #475569; }
 h2.cat {
   font-size: 12px; letter-spacing: .14em; text-transform: uppercase; color: #64748b;
   border-bottom: 1px solid #e2e8f0; padding-bottom: 6px; margin: 28px 0 14px;
@@ -98,7 +99,7 @@ tr { break-inside: avoid; page-break-inside: avoid; }
 .tag.global { background: #dbeafe; color: #1e40af; }
 .clean { border: 1px solid #bbf7d0; background: #f0fdf4; border-radius: 8px; padding: 14px 16px; }
 footer { margin-top: 34px; padding-top: 14px; border-top: 1px solid #e2e8f0; font-size: 11px; color: #64748b; }
-@media print { body { padding: 0; } details { display: none; } .score { float: none; } }
+@media print { body { padding: 0; } details { display: none; } }
 """
 
 BOUNDARY_NOTE = (
@@ -114,9 +115,9 @@ def _e(value: Any) -> str:
     return html.escape("" if value is None else str(value))
 
 
-def _stat(number: Any, label: str) -> str:
-    return '<div class="stat"><div class="n">{}</div><div class="l">{}</div></div>'.format(
-        _e(number), _e(label)
+def _stat(number: Any, label: str, cls: str = "") -> str:
+    return '<div class="stat{}"><div class="n">{}</div><div class="l">{}</div></div>'.format(
+        (" " + cls) if cls else "", _e(number), _e(label)
     )
 
 
@@ -213,10 +214,10 @@ def render_html(
         '<meta name="viewport" content="width=device-width,initial-scale=1">',
         "<title>UI audit -- {}</title>".format(_e(site)),
         "<style>{}</style></head><body>".format(CSS),
+        # Facts lead. The money line is every countable fact in one sentence, and each
+        # one can be checked against the page itself. The 0-100 score follows as
+        # supporting context: an absolute score invites "says who?", a count does not.
         '<header class="masthead">',
-        '<div class="score"><div class="n">{}</div><div class="l">Health</div></div>'.format(
-            _e(score)
-        ),
         '<div class="tool">UI audit</div>',
         "<h1>{}</h1>".format(_e(site)),
         '<div class="money">{}</div>'.format(_e(money)) if money else "",
@@ -230,8 +231,11 @@ def render_html(
         _stat(summary.get("font_sizes", 0), "Font sizes"),
         _stat(summary.get("button_styles", 0), "Button styles"),
         _stat(summary.get("text_colours", 0), "Text colours"),
+        _stat(summary.get("small_text_blocks", 0), "Small text blocks"),
+        _stat(summary.get("sub_minimum_targets", 0), "Sub-min targets"),
         _stat(len(dicts), "Findings"),
         _stat(len(census), "Component types"),
+        _stat(score, "Health / 100", cls="score-stat"),
         "</section>",
     ]
 

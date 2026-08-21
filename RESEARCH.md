@@ -266,10 +266,35 @@ Law or choice overload for a threshold.**
   competing same-weight actions, a high-traffic action buried deep — and must not imply
   a magic number.
 
-**Open question for the suite owner:** target size is per-element and static, so it sits
-inside this tool's stated UI boundary, and the brief put it here. It is also squarely
-accessibility territory. If the accessibility tool grows its own 2.5.8 check, one of the
-two should yield — two half-answers is exactly what the UI/UX boundary exists to prevent.
+## Target size across two tools — RESOLVED
+
+Target size is per-element and static, so it sits inside this tool's UI boundary. It is
+also squarely accessibility territory. That looked like a conflict. It is not, and the
+resolution is: **the two tools ask different questions of the same measurement.**
+
+| | UI tool (here) | Accessibility tool (later) |
+|---|---|---|
+| Question | *Does this look and feel broken?* | *Does this pass SC 2.5.8?* |
+| Framing | **Pitfall signal** — visitor-facing | **Conformance verdict** |
+| Headline | "cramped / sub-minimum tap targets" | "SC 2.5.8, Level AA" |
+| Exceptions | approximate; narrows the list | must be exhaustive to be a verdict |
+| Output | a thing to fix | a pass or a fail |
+
+**UI owns 2.5.8 as a pitfall signal.** The 24 CSS px floor is the ruler — the
+best-specified one available — and the finding cites it in evidence, not in the
+headline. It says "these are 20px and the floor is 24", which is checkable and
+persuasive, and it does not say "you fail WCAG", which is a claim this tool's
+approximated exception handling cannot fully stand behind.
+
+**The accessibility tool may later own the same geometry as conformance.** Same
+measurement, different question, so both can exist without duplicating. The rule that
+prevents drift: only one of the two may issue a pass/fail verdict, and it is not this
+one.
+
+This also settles the framing question inside this module. Because UI is asking whether
+something *feels* broken, the finding is worded as a usability cost — targets get missed,
+the interface feels fiddly — and the standards citation moves to the evidence where
+someone checking the work will look for it.
 
 ---
 

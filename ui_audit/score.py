@@ -826,11 +826,19 @@ def _circle_clears_rect(cx: float, cy: float, radius: float, rect) -> bool:
 
 
 def score_target_size(pages) -> Tuple[List[Finding], Dict[str, Any]]:
-    """WCAG 2.2 SC 2.5.8 Target Size (Minimum), Level AA -- measured, not proxied.
+    """Tap targets too small or too tightly packed to hit reliably.
 
-    A target passes at 24x24 CSS px, or via the spacing exception: a 24 CSS px
-    *diameter* circle centred on its bounding box must not intersect another target,
-    nor another undersized target's circle.
+    This tool asks a visitor-facing question -- does this look and feel broken? -- so
+    the finding is framed as a PITFALL: these targets are hard to hit, here is how
+    small they actually are. It is not a conformance verdict, and it must not read as
+    one. The accessibility tool may later own the same measurement as conformance
+    ("does this pass SC 2.5.8"); same geometry, different question, no conflict.
+
+    The measurement itself is WCAG 2.2 SC 2.5.8's, because it is the best-specified
+    one available: a target passes at 24x24 CSS px, or via the spacing exception --
+    a 24 CSS px *diameter* circle centred on its bounding box must not intersect
+    another target, nor another undersized target's circle. The standards citation
+    lives in the evidence, not in the headline.
 
     Two of the five exceptions cannot be detected from rendered geometry at all --
     "user agent control" and "essential" -- and "inline" is approximated. So a finding
@@ -847,6 +855,7 @@ def score_target_size(pages) -> Tuple[List[Finding], Dict[str, Any]]:
     unevaluated_reasons: Counter = Counter()
     fail_where: set = set()
     examples: List[Dict[str, Any]] = []
+    smallest_seen: List[float] = []
 
     for page in pages or []:
         url = page.get("url", "")
@@ -911,6 +920,11 @@ def score_target_size(pages) -> Tuple[List[Finding], Dict[str, Any]]:
 
             failing += 1
             fail_where.add(url)
+            # The smallest offender is what gives the finding its bite: a reader
+            # argues with "too small", not with "these are 20px, the floor is 24".
+            smallest_seen.append(
+                min(float(el.get("w") or 0), float(el.get("h") or 0))
+            )
             if len(examples) < 12:
                 examples.append(
                     {
@@ -925,9 +939,12 @@ def score_target_size(pages) -> Tuple[List[Finding], Dict[str, Any]]:
 
     share = (failing / evaluated) if evaluated else 0.0
 
+    smallest = min(smallest_seen) if smallest_seen else 0.0
+
     stats = {
         "targets_evaluated": evaluated,
-        "targets_failing_aa": failing,
+        "targets_sub_minimum": failing,
+        "smallest_target_css_px": round(smallest, 1),
         "failing_share": round(share, 3),
         "exempt_inline": exempt_inline,
         "passed_by_spacing_exception": passed_by_spacing,
@@ -938,6 +955,12 @@ def score_target_size(pages) -> Tuple[List[Finding], Dict[str, Any]]:
         "usability_reference_css_px": TARGET_USABILITY_CSS_PX,
         "unit": "CSS px",
         "threshold_provenance": "SOURCED (WCAG 2.2 SC 2.5.8, Level AA)",
+        "standard": (
+            "Measured against WCAG 2.2 SC 2.5.8 Target Size (Minimum), Level AA -- "
+            "24x24 CSS px, or the 24 CSS px spacing exception. 44x44 CSS px is Level "
+            "AAA (SC 2.5.5). Reported here as a usability pitfall, not as a "
+            "conformance verdict; conformance is the accessibility tool's question."
+        ),
         "undetectable_exceptions": ["user agent control", "essential"],
     }
 
@@ -947,34 +970,36 @@ def score_target_size(pages) -> Tuple[List[Finding], Dict[str, Any]]:
     finding = Finding(
         severity=_band(share, TARGET_FAIL_BANDS) or "low",
         impact=(
-            "{} of {} pointer targets are smaller than {:.0f}x{:.0f} CSS px and are not "
-            "spaced far enough apart to earn the exception. That is a Level AA failure "
-            "of WCAG 2.2 SC 2.5.8, the conformance level the European Accessibility Act "
-            "requires -- so this carries legal exposure, not only a usability cost. "
-            "Small, tightly-packed targets get missed or mis-hit by anyone with a "
-            "tremor, and by everyone else on a moving bus."
-            .format(failing, evaluated, TARGET_MIN_CSS_PX, TARGET_MIN_CSS_PX)
+            "{} of {} tap targets are too small to hit reliably: the smallest measures "
+            "{:.0f} CSS px on its shortest side, against a {:.0f} px floor, and they "
+            "are packed too closely together to make up for it. Targets this size get "
+            "missed and mis-hit -- users tap the wrong item, tap twice, or give up on "
+            "the control. It is worst one-handed, on a phone, in motion, and for anyone "
+            "whose hands are less than steady, which on a long enough timeline is "
+            "everyone. The cost shows up as an interface that feels fiddly and badly "
+            "made rather than as an error anyone reports."
+            .format(failing, evaluated, smallest, TARGET_MIN_CSS_PX)
         ),
         effort="medium",
         fix=(
-            "Bring these targets to at least {:.0f}x{:.0f} CSS px (Level AA), or leave "
-            "enough clear space that a {:.0f} CSS px circle centred on each touches "
-            "nothing else. Growing the hit area with padding counts -- the target is "
-            "the clickable box, not the ink. {:.0f}x{:.0f} CSS px is Level AAA "
-            "(SC 2.5.5); for touch specifically the measured comfortable size is nearer "
-            "{:.0f} CSS px (~9.2mm). Note the unit is CSS px: Apple's 44 pt is a "
-            "different and smaller measure."
+            "Bring these targets to at least {:.0f}x{:.0f} CSS px, or leave enough "
+            "clear space around each that a {:.0f} CSS px circle centred on it touches "
+            "nothing else. Padding counts -- the target is the clickable box, not the "
+            "ink -- so this is usually a few lines of CSS on a shared control class, "
+            "not a redesign. For touch specifically the measured comfortable size is "
+            "nearer {:.0f} CSS px (~9.2mm). Mind the unit: these are CSS px, and "
+            "Apple's 44 pt is a different, smaller measure. The {:.0f} px floor and the "
+            "spacing rule are WCAG 2.2 SC 2.5.8 Level AA; see the evidence below."
             .format(
                 TARGET_MIN_CSS_PX,
                 TARGET_MIN_CSS_PX,
                 TARGET_SPACING_CIRCLE_PX,
-                TARGET_ENHANCED_CSS_PX,
-                TARGET_ENHANCED_CSS_PX,
                 TARGET_USABILITY_CSS_PX,
+                TARGET_MIN_CSS_PX,
             )
         ),
         id="ui.target.size",
-        category="Target size",
+        category="Tap targets",
         evidence=dict(
             stats,
             examples=examples,
@@ -1155,6 +1180,25 @@ def analyze(pages) -> Tuple[List[Finding], Dict[str, Any]]:
     font_sizes = type_stats["distinct_font_sizes"]
     button_styles = colour_stats["distinct_button_styles"]
     text_colours = colour_stats["distinct_text_colours"]
+    small_text = body_stats["body_blocks_below_cps"]
+    text_blocks = body_stats["body_blocks_sized"]
+    small_targets = target_stats["targets_sub_minimum"]
+
+    # Facts first. Every segment is a count a reader can verify by looking at the page,
+    # which is the point: a number you can check invites a fix, an absolute score
+    # invites an argument about the scoring.
+    money_line = (
+        "{} font sizes · {} button styles · {} text colours · "
+        "{} of {} text blocks below the readability floor · "
+        "{} sub-minimum tap targets".format(
+            font_sizes,
+            button_styles,
+            text_colours,
+            small_text,
+            text_blocks,
+            small_targets,
+        )
+    )
 
     summary = {
         "pages": len(pages),
@@ -1162,9 +1206,10 @@ def analyze(pages) -> Tuple[List[Finding], Dict[str, Any]]:
         "font_sizes": font_sizes,
         "button_styles": button_styles,
         "text_colours": text_colours,
-        "money_line": "{} font sizes · {} button styles · {} text colours".format(
-            font_sizes, button_styles, text_colours
-        ),
+        "small_text_blocks": small_text,
+        "text_blocks_measured": text_blocks,
+        "sub_minimum_targets": small_targets,
+        "money_line": money_line,
         "health_score": health_score(findings),
         "findings": len(findings),
         "typography": type_stats,

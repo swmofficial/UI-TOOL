@@ -2,8 +2,9 @@
 
 A standalone **UI audit** for any website. It crawls the site, measures the computed
 style of every visible element, and reports on whether the interface *looks right*:
-the type scale, the colour palette, the spacing, and whether one component renders one
-way or five.
+the type scale, the colour palette, the spacing, whether text is big enough to read
+comfortably, whether controls are big enough to hit, and whether one component renders
+one way or five.
 
 It is one of four independent site-audit tools (SEO, accessibility, UI, UX). Each has
 its own crawler, its own extraction and its own report. They are a suite only in that
@@ -66,11 +67,14 @@ Writes into `--out`:
 The headline it prints, and the line at the top of the report, is the money line:
 
 ```
-23 font sizes · 9 button styles · 17 text colours
+23 font sizes · 9 button styles · 17 text colours · 48 of 210 text blocks below the
+readability floor · 12 sub-minimum tap targets
 ```
 
-That single line usually tells you whether a design system exists before you read
-anything else.
+Facts first. Every segment is a count you can verify by looking at the page, which is
+the point -- a number someone can check invites a fix, while an absolute score invites
+an argument about the scoring. The 0-100 health score is still there, reported after the
+counts as a summary of them rather than as a grade.
 
 ## Use it as a library
 
@@ -97,8 +101,8 @@ states its unit. [`RESEARCH.md`](RESEARCH.md) carries the citations.
 
 The distinction is load-bearing. A CONVENTION threshold is craft judgement -- worth
 arguing with, and the finding built on it must not be worded as though a study backs the
-number. Type-scale, padding-scale, colour and button counts are CONVENTION. Target size
-and the body-size floor are SOURCED.
+number. Type-scale, padding-scale, colour and button counts are CONVENTION. The tap-target
+floor and the body-size floor are SOURCED.
 
 **Units are not interchangeable.** This tool measures CSS pixels throughout. Apple's
 44 pt (~6.9 mm) and WCAG's 44 CSS px (~11.6 mm) share a number and nothing else, and
@@ -154,13 +158,20 @@ and falling under this line costs reading speed rather than causing a failure.
 The check deliberately does **not** reuse the line-height measurement window, which
 floors at 10px -- that would hide 8px legal print, which is exactly what it must catch.
 
-### 5. Target size (WCAG 2.2 SC 2.5.8)
-Measured in absolute CSS px from the bounding rects, not proxied. A target passes at
-24x24 CSS px (Level AA -- the level the European Accessibility Act requires), or via the
-spacing exception: a 24 CSS px *diameter* circle centred on its bounding box must not
-intersect another target, nor another undersized target's circle. 44x44 is Level AAA
-(SC 2.5.5); ~35 CSS px (9.2 mm) is the measured touch optimum (Parhi et al. 2006),
-reported as context and never flagged against.
+### 5. Tap targets
+Controls too small or too tightly packed to hit reliably, measured in absolute CSS px
+from the bounding rects rather than proxied through padding. A target clears the bar at
+24x24 CSS px, or via the spacing exception: a 24 CSS px *diameter* circle centred on its
+bounding box must not intersect another target, nor another undersized target's circle.
+~35 CSS px (9.2 mm) is the measured touch optimum (Parhi et al. 2006), reported as
+context and never flagged against.
+
+The ruler is WCAG 2.2 SC 2.5.8 (Level AA), because it is the best-specified one going --
+but this is reported as a **usability pitfall, not a conformance verdict**. The finding
+says "these are 20px, the floor is 24", which you can check; it does not say "you fail
+WCAG", which this tool's approximated exception handling cannot fully stand behind. The
+standard is cited in the evidence. See [`RESEARCH.md`](RESEARCH.md) for why the
+accessibility tool may later own the same measurement as conformance without conflict.
 
 Two of the five exceptions -- *user agent control* and *essential* -- cannot be detected
 from rendered geometry, and *inline* is approximated by height relative to font size.

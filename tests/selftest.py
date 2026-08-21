@@ -426,10 +426,18 @@ def main() -> int:
     )
 
     money_ok = re.match(
-        r"^\d+ font sizes · \d+ button styles · \d+ text colours$",
+        r"^\d+ font sizes · \d+ button styles · \d+ text colours · "
+        r"\d+ of \d+ text blocks below the readability floor · "
+        r"\d+ sub-minimum tap targets$",
         summary["money_line"],
     )
     check("money line has the agreed shape", bool(money_ok), summary["money_line"])
+    check(
+        "the money line leads with counts, not a score",
+        "health" not in summary["money_line"].lower()
+        and "/100" not in summary["money_line"],
+        summary["money_line"],
+    )
 
     print("")
     print("line-height: normal is context, not a finding")
@@ -494,7 +502,7 @@ def main() -> int:
     check("undersized targets are flagged", "ui.target.size" in {f.id for f in tgt_findings})
     check(
         "the two packed 20x20 targets fail",
-        tgt["targets_failing_aa"] == 2,
+        tgt["targets_sub_minimum"] == 2,
         tgt,
     )
     check(
@@ -517,6 +525,40 @@ def main() -> int:
         any("CSS px" in f.fix and "CSS px" in f.impact
             for f in tgt_findings if f.id == "ui.target.size"),
     )
+
+    tgt_finding = next(f for f in tgt_findings if f.id == "ui.target.size")
+    # Pitfall framing, not a conformance verdict: the standard is the ruler, not the
+    # headline. It belongs in evidence, where someone checking our work will look.
+    check(
+        "the headline reads as a usability pitfall, not a standards citation",
+        not any(
+            token in tgt_finding.impact
+            for token in ("2.5.8", "WCAG", "Level AA", "conformance",
+                          "European Accessibility Act")
+        ),
+        tgt_finding.impact[:120],
+    )
+    check(
+        "the category is visitor-facing language",
+        tgt_finding.category == "Tap targets",
+        tgt_finding.category,
+    )
+    check(
+        "the standard is still cited, in the evidence",
+        "2.5.8" in str(tgt_finding.evidence.get("standard", "")),
+    )
+    # The bite is the comparison, so both halves of it must survive: what these
+    # actually measure, and what the floor is.
+    check(
+        "the headline carries the measured size and the floor",
+        "20 CSS px" in tgt_finding.impact and "24 px floor" in tgt_finding.impact,
+        tgt_finding.impact[:200],
+    )
+    check(
+        "the smallest offender is recorded",
+        tgt["smallest_target_css_px"] == 20.0,
+        tgt["smallest_target_css_px"],
+    )
     check(
         "the finding admits the exceptions it cannot detect",
         any("essential" in str(f.evidence.get("caveat", "")).lower()
@@ -537,7 +579,7 @@ def main() -> int:
         for el in corpus[0]["elements"]:
             if el["cls"] == "packed-b":
                 el["x"] = centre_gap
-        return analyze(corpus)[1]["target_size"]["targets_failing_aa"]
+        return analyze(corpus)[1]["target_size"]["targets_sub_minimum"]
 
     check("centres exactly 24px apart clear the spacing exception",
           packed_failures(24) == 0, packed_failures(24))

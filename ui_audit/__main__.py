@@ -93,9 +93,11 @@ def main(argv: Optional[List[str]] = None) -> int:
     paths = write_report(args.url, findings, summary, census, out_dir=args.out)
 
     counts = {s: sum(1 for f in findings if f.severity == s) for s in SEVERITIES}
+    # Counts first, score last. Every number in the money line can be checked against
+    # the page itself; the 0-100 score cannot, so it follows as context rather than
+    # leading and inviting an argument about the scoring instead of the findings.
     print("")
     print(summary["money_line"])
-    print("Health score: {}/100".format(summary["health_score"]))
     print(
         "{} page(s), {} elements measured{}".format(
             len(pages), measured, ", {} failed to load".format(len(failed)) if failed else ""
@@ -111,6 +113,9 @@ def main(argv: Optional[List[str]] = None) -> int:
     for finding in findings:
         print("  [{}] {}".format(finding.severity, finding.id))
     print("{} component type(s) in the census".format(len(census)))
+    print("Health score: {}/100 (summary of the above, not a grade)".format(
+        summary["health_score"]
+    ))
     print("")
     print("Wrote {}".format(paths["json"]))
     print("Wrote {}".format(paths["html"]))
