@@ -22,6 +22,9 @@ from typing import Any, Dict, Iterable, List
 from .schema import SEVERITIES, Finding, findings_payload, health_score, sort_findings
 
 CATEGORY_ORDER = [
+    # Target size leads: it is the only category here that is a conformance failure
+    # against a published standard (WCAG 2.2 SC 2.5.8 AA) rather than a craft finding.
+    "Target size",
     "Typography",
     "Colour",
     "Spacing and density",

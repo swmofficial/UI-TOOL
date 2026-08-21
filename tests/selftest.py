@@ -268,6 +268,68 @@ def normal_line_height_corpus() -> list:
     ]
 
 
+def body_size_corpus(size: float, count: int = 10) -> list:
+    """A page whose body copy is entirely at ``size`` CSS px."""
+    return [
+        {
+            "url": "https://type.test/",
+            "title": "Type",
+            "elements": [
+                element(tag="P", fontSize=size, lineHeight="1.5", color=PALETTE[0],
+                        text="A paragraph of ordinary body copy, long enough to count.")
+                for _ in range(count)
+            ],
+        }
+    ]
+
+
+def target_size_corpus() -> list:
+    """Geometry that exercises every branch of the WCAG 2.5.8 check.
+
+    Laid out with real coordinates, because the spacing exception is a 2-D test and a
+    fixture stacked at the origin can only ever prove the failing branch:
+
+      big        44x44 at (200, 0)   -- passes on size alone
+      iso        20x20 at (0, 0)     -- undersized but isolated: passes on SPACING
+      packed-a   20x20 at (0, 200)   -- undersized, 22px from its neighbour: FAILS
+      packed-b   20x20 at (22, 200)  -- ditto
+      link       80x20 at (0, 400)   -- undersized but inline: exempt
+    """
+    return [
+        {
+            "url": "https://targets.test/",
+            "title": "Targets",
+            "elements": [
+                element(tag="BUTTON", cls="big", fontSize=16.0, w=44, h=44,
+                        x=200, y=0, text="Big"),
+                element(tag="BUTTON", cls="iso", fontSize=16.0, w=20, h=20,
+                        x=0, y=0, text="Iso"),
+                element(tag="BUTTON", cls="packed-a", fontSize=16.0, w=20, h=20,
+                        x=0, y=200, text="A"),
+                element(tag="BUTTON", cls="packed-b", fontSize=16.0, w=20, h=20,
+                        x=22, y=200, text="B"),
+                element(tag="A", cls="inline-link", fontSize=14.0, href=1,
+                        w=80, h=20, x=0, y=400, text="a link inside a sentence"),
+            ],
+        }
+    ]
+
+
+def roomy_target_corpus() -> list:
+    """Every target comfortably over 24x24 and well separated -- must not fire."""
+    return [
+        {
+            "url": "https://roomy.test/",
+            "title": "Roomy",
+            "elements": [
+                element(tag="BUTTON", cls="btn-{}".format(i), fontSize=16.0,
+                        w=48, h=48, x=i * 120, y=0, text="Action {}".format(i))
+                for i in range(4)
+            ],
+        }
+    ]
+
+
 # ---------------------------------------------------------------------- the checks
 
 def main() -> int:
@@ -382,6 +444,155 @@ def main() -> int:
         "normal blocks are still counted as context",
         plain_summary["spacing"]["line_height_normal_blocks"] == 20,
         plain_summary["spacing"]["line_height_normal_blocks"],
+    )
+
+    print("")
+    print("Body text size vs critical print size")
+    from ui_audit.score import BODY_MIN_CPS_PX  # noqa: E402
+
+    check(
+        "the CPS floor derives to 18 CSS px",
+        BODY_MIN_CPS_PX == 18,
+        BODY_MIN_CPS_PX,
+    )
+    small_findings, small_summary = analyze(body_size_corpus(14.0))
+    small_ids = {f.id for f in small_findings}
+    check("body copy at 14px is flagged", "ui.type.bodysize" in small_ids, sorted(small_ids))
+    check(
+        "every 14px block is counted as below CPS",
+        small_summary["body_size"]["body_blocks_below_cps"] == 10,
+        small_summary["body_size"],
+    )
+    big_findings, _ = analyze(body_size_corpus(18.0))
+    check(
+        "body copy at 18px is not flagged",
+        "ui.type.bodysize" not in {f.id for f in big_findings},
+        sorted(f.id for f in big_findings),
+    )
+    # The line-height window floors at 10px. If the CPS check reused it, 8px legal
+    # print -- the worst case -- would be invisible. It must not be.
+    tiny_findings, tiny_summary = analyze(body_size_corpus(8.0))
+    check(
+        "8px copy is caught, not hidden by the 10px measurement window",
+        "ui.type.bodysize" in {f.id for f in tiny_findings}
+        and tiny_summary["body_size"]["body_blocks_below_cps"] == 10,
+        tiny_summary["body_size"],
+    )
+    check(
+        "the body-size finding never escalates past medium",
+        all(
+            f.severity in ("low", "medium")
+            for f in list(small_findings) + list(tiny_findings)
+            if f.id == "ui.type.bodysize"
+        ),
+    )
+
+    print("")
+    print("Target size (WCAG 2.2 SC 2.5.8)")
+    tgt_findings, tgt_summary = analyze(target_size_corpus())
+    tgt = tgt_summary["target_size"]
+    check("undersized targets are flagged", "ui.target.size" in {f.id for f in tgt_findings})
+    check(
+        "the two packed 20x20 targets fail",
+        tgt["targets_failing_aa"] == 2,
+        tgt,
+    )
+    check(
+        "the isolated 20x20 target passes on the spacing exception",
+        tgt["passed_by_spacing_exception"] == 1,
+        tgt,
+    )
+    check(
+        "the inline link is exempted, not failed",
+        tgt["exempt_inline"] == 1,
+        tgt,
+    )
+    check(
+        "nothing was left unevaluated when geometry is present",
+        tgt["targets_unevaluated"] == 0,
+        tgt,
+    )
+    check(
+        "the finding states CSS px as its unit",
+        any("CSS px" in f.fix and "CSS px" in f.impact
+            for f in tgt_findings if f.id == "ui.target.size"),
+    )
+    check(
+        "the finding admits the exceptions it cannot detect",
+        any("essential" in str(f.evidence.get("caveat", "")).lower()
+            for f in tgt_findings if f.id == "ui.target.size"),
+    )
+    roomy_findings, _ = analyze(roomy_target_corpus())
+    check(
+        "well-sized, well-spaced targets are not flagged",
+        "ui.target.size" not in {f.id for f in roomy_findings},
+        sorted(f.id for f in roomy_findings),
+    )
+
+    # The exception is a real geometric test, so pin its boundary: two undersized
+    # targets pass when their centres are exactly one circle-diameter apart, and fail
+    # one pixel closer. Without this, the check could "pass" by never applying.
+    def packed_failures(centre_gap: int) -> int:
+        corpus = target_size_corpus()
+        for el in corpus[0]["elements"]:
+            if el["cls"] == "packed-b":
+                el["x"] = centre_gap
+        return analyze(corpus)[1]["target_size"]["targets_failing_aa"]
+
+    check("centres exactly 24px apart clear the spacing exception",
+          packed_failures(24) == 0, packed_failures(24))
+    check("centres 23px apart do not", packed_failures(23) == 2, packed_failures(23))
+
+    def iso_beside_big() -> dict:
+        corpus = target_size_corpus()
+        for el in corpus[0]["elements"]:
+            if el["cls"] == "iso":
+                el["x"] = 185  # circle now overlaps big's box
+        return analyze(corpus)[1]["target_size"]
+    check(
+        "an undersized target crowding a sized one loses the exception",
+        iso_beside_big()["passed_by_spacing_exception"] == 0,
+        iso_beside_big(),
+    )
+
+    print("")
+    print("Provenance discipline")
+    lineheight = [f for f in findings if f.id == "ui.spacing.lineheight"]
+    check(
+        "tight leading is capped at low severity",
+        bool(lineheight) and lineheight[0].severity == "low",
+        [f.severity for f in lineheight],
+    )
+    check(
+        "the line-height finding no longer claims a readability failure",
+        bool(lineheight)
+        and "most common reason" not in lineheight[0].impact.lower(),
+    )
+    check(
+        "no finding cites the withdrawn MIT Touch Lab finger-size claim",
+        not any(
+            phrase in (f.impact + f.fix + str(f.evidence)).lower()
+            for f in findings
+            for phrase in ("touch lab", "dandekar")
+        ),
+    )
+    check(
+        "the cramped-controls fix no longer prescribes a target height",
+        not any(
+            "44px minimum target height" in f.fix
+            for f in findings
+            if f.id == "ui.spacing.cramped"
+        ),
+    )
+    check(
+        "convention-based checks declare themselves in evidence",
+        summary["typography"]["threshold_provenance"] == "CONVENTION"
+        and summary["colour"]["threshold_provenance"] == "CONVENTION",
+    )
+    check(
+        "the sourced target-size check declares its standard",
+        "2.5.8" in tgt["threshold_provenance"],
+        tgt["threshold_provenance"],
     )
 
     print("")

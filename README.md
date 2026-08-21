@@ -90,7 +90,21 @@ browser.
 
 ---
 
-## The four checks
+## Thresholds and their provenance
+
+Every threshold is tagged **SOURCED** or **CONVENTION** in `score.py`, and every one
+states its unit. [`RESEARCH.md`](RESEARCH.md) carries the citations.
+
+The distinction is load-bearing. A CONVENTION threshold is craft judgement -- worth
+arguing with, and the finding built on it must not be worded as though a study backs the
+number. Type-scale, padding-scale, colour and button counts are CONVENTION. Target size
+and the body-size floor are SOURCED.
+
+**Units are not interchangeable.** This tool measures CSS pixels throughout. Apple's
+44 pt (~6.9 mm) and WCAG's 44 CSS px (~11.6 mm) share a number and nothing else, and
+anything angular in origin (the body-size floor) states its assumed viewing distance.
+
+## The six checks
 
 ### 1. Typography scale
 Every rendered `font-size` on a text-bearing element, bucketed to 0.5px, counted
@@ -122,11 +136,38 @@ instead of several.
   `line-height: normal` is handled *separately*: it is counted and reported as context
   but never hard-flagged, because it is the browser default on every unstyled element
   and flagging it buries the real finding under false positives.
+  1.4 is a **convention**, pinned to low severity: the controlled evidence finds no
+  reading-speed penalty across this range and puts the point where comprehension
+  actually suffers nearer a ratio of 1.0 (see [`RESEARCH.md`](RESEARCH.md)).
 - **Padding scale**: distinct padding tuples, as a proxy for spacing-scale sprawl.
 - **Cramped controls**: buttons and inputs whose vertical padding is under 0.3× their
   font size.
 
-### 4. Component consistency
+### 4. Body text size
+Body copy rendering below **critical print size** -- the size under which reading stops
+running at maximum speed. The floor is ~18 CSS px, derived from a consensus 0.2 deg of
+visual angle measured as x-height (Legge & Bigelow 2011), at the CSS reference viewing
+distance; independently corroborated by Rello et al. 2016, who found readability
+flattening at 18 pt. Capped at medium severity on purpose: 16px is the browser default,
+and falling under this line costs reading speed rather than causing a failure.
+
+The check deliberately does **not** reuse the line-height measurement window, which
+floors at 10px -- that would hide 8px legal print, which is exactly what it must catch.
+
+### 5. Target size (WCAG 2.2 SC 2.5.8)
+Measured in absolute CSS px from the bounding rects, not proxied. A target passes at
+24x24 CSS px (Level AA -- the level the European Accessibility Act requires), or via the
+spacing exception: a 24 CSS px *diameter* circle centred on its bounding box must not
+intersect another target, nor another undersized target's circle. 44x44 is Level AAA
+(SC 2.5.5); ~35 CSS px (9.2 mm) is the measured touch optimum (Parhi et al. 2006),
+reported as context and never flagged against.
+
+Two of the five exceptions -- *user agent control* and *essential* -- cannot be detected
+from rendered geometry, and *inline* is approximated by height relative to font size.
+The finding says so in its own evidence: it narrows the list a human must review, it
+does not close it.
+
+### 6. Component consistency
 Elements are grouped by class token. A token is checked when it reads like a component
 (`btn|card|tile|badge|chip|nav|item|field|hero|price|product|modal|…`) or is used at
 least 8 times; atomic-CSS utilities are excluded, since `text-sm` legitimately renders
@@ -195,9 +236,9 @@ If the suite settles on different enum spellings, it is a one-tuple change:
 }
 ```
 
-Finding ids are namespaced `ui.*`: `ui.type.scale`, `ui.colour.text`,
-`ui.colour.buttons`, `ui.spacing.lineheight`, `ui.spacing.scale`, `ui.spacing.cramped`,
-`ui.consistency.component`.
+Finding ids are namespaced `ui.*`: `ui.type.scale`, `ui.type.bodysize`,
+`ui.colour.text`, `ui.colour.buttons`, `ui.spacing.lineheight`, `ui.spacing.scale`,
+`ui.spacing.cramped`, `ui.target.size`, `ui.consistency.component`.
 
 ---
 
@@ -210,6 +251,11 @@ element. `SCRIPT/STYLE/NOSCRIPT/TEMPLATE/HEAD` are skipped, along with zero-size
 The field set is a deliberate superset of font-size and colour -- border, radius,
 shadow, padding, weight and child counts are what make button fingerprinting and the
 census possible at all, and they cannot be reconstructed afterwards.
+
+`x` and `y` are document-absolute (scroll offset added). Both are needed for the
+target-size check, whose spacing exception is a 2-D test -- a 24 CSS px circle centred
+on each undersized target must clear its neighbours -- so a vertical coordinate alone
+cannot answer it.
 
 The important trick: **`textLen` and `text` are the element's own text only** -- direct
 child text nodes, never descendants. That isolates leaf text, so a wrapper `<div>` does

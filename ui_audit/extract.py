@@ -8,6 +8,12 @@ superset of "font-size and colour": button fingerprinting and the component cens
 need border, radius, shadow, padding, weight and child counts, and a naive extractor
 cannot reconstruct those afterwards.
 
+``x`` / ``y`` are document-absolute (scroll offset added), not viewport-relative, so
+geometry stays comparable across a page. Both are needed for the WCAG 2.5.8 target-size
+check: its spacing exception is a 2-D test -- a 24 CSS px circle centred on each
+undersized target must not intersect its neighbours -- so a vertical coordinate alone
+cannot answer it.
+
 The important trick is ``textLen`` / ``text``: they hold the OWN text of an element --
 direct child text nodes only, never descendants. That isolates leaf text, so a wrapper
 ``<div>`` around a paragraph is not itself counted as a text-bearing element.
@@ -78,6 +84,7 @@ EXTRACT_JS = r"""
       padL: num(cs.paddingLeft),
       w: Math.round(rect.width),
       h: Math.round(rect.height),
+      x: Math.round(rect.left + window.scrollX),
       y: Math.round(rect.top + window.scrollY),
       childEls: el.children.length,
       textLen: own.length,
@@ -115,6 +122,7 @@ ELEMENT_DEFAULTS: Dict[str, Any] = {
     "padL": 0.0,
     "w": 100,
     "h": 20,
+    "x": 0,
     "y": 0,
     "childEls": 0,
     "textLen": 0,
