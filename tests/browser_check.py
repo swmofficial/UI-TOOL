@@ -14,11 +14,15 @@ capture all behave the way the scorers assume.
 
 from __future__ import annotations
 
+import http.server
 import os
 import sys
+import threading
+import time
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+from ui_audit.crawl import crawl  # noqa: E402
 from ui_audit.extract import ELEMENT_DEFAULTS, EXTRACT_JS, MAX_ELEMENTS_PER_PAGE  # noqa: E402
 
 HTML = """
@@ -47,6 +51,56 @@ def check(label: str, condition: bool, detail: object = "") -> None:
     print(("  PASS  " if condition else "  FAIL  ") + label + ("  " + str(detail) if detail != "" else ""))
     if not condition:
         FAILED.append(label)
+
+
+def check_manners() -> None:
+    """Crawl a local site that has a disallowed page and redirects, and read its request log."""
+    seen = []
+
+    class Site(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            seen.append((time.monotonic(), self.path, self.headers.get("sec-fetch-dest")))
+            hop = {"/about": "/about/", "/sneaky": "/private/staff"}.get(self.path)
+            body = b"User-agent: *\nDisallow: /private/\n" if self.path == "/robots.txt" else (
+                b"<link rel=stylesheet href=/s.css><p>Some copy</p><a href=/about/>a</a>"
+                b"<a href=/private/staff>p</a><a href=/sneaky>s</a><a href=/contact>c</a>")
+            self.send_response(302 if hop else 200)
+            if hop:
+                self.send_header("Location", hop)
+            self.send_header("Content-Type", "text/css" if self.path == "/s.css" else "text/html")
+            self.send_header("Cache-Control", "max-age=600")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *args):
+            pass
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Site)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    base = "http://127.0.0.1:{}".format(server.server_port)
+    refused = []
+    try:
+        pages = crawl(base, max_pages=10, respect_robots=True, pause_ms=1000, on_refused=refused.append)
+        own = [s for s in seen if s[2] in (None, "document")]
+        gaps = [b[0] - a[0] for a, b in zip(own, own[1:])]
+        paths = [s[1] for s in seen]
+        print("requests: {}".format([s[1] for s in own]))
+        check("the crawl reaches the allowed pages",
+              sorted(p["url"][len(base):] for p in pages) == ["/", "/about", "/contact"])
+        check("no page failed", not any(p.get("error") for p in pages), [(p["url"], p["error"]) for p in pages if p.get("error")])
+        check("a disallowed page is never requested, not even through a redirect",
+              not any(p.startswith("/private/") for p in paths))
+        check("the refused redirect is reported", refused == [base + "/private/staff"], refused)
+        check("page requests and redirect hops are at least 1 s apart", min(gaps) >= 1.0, round(min(gaps), 3))
+        check("the browser cache stays on", paths.count("/s.css") == 1, paths.count("/s.css"))
+
+        del seen[:]
+        crawl(base, max_pages=10)
+        check("with both options off the crawl is unchanged",
+              "/robots.txt" not in [s[1] for s in seen] and "/private/staff" in [s[1] for s in seen])
+    finally:
+        server.shutdown()
 
 
 def main() -> int:
@@ -90,6 +144,8 @@ def main() -> int:
         set(records[0]) == set(ELEMENT_DEFAULTS),
         sorted(set(records[0]) ^ set(ELEMENT_DEFAULTS)),
     )
+
+    check_manners()
 
     print("")
     if FAILED:

@@ -56,6 +56,8 @@ python -m ui_audit https://example.com --max-pages 20 --out ./out
 | `--timeout` | 20000 | per-page timeout in ms |
 | `--headed` | off | run the browser headed, to watch the crawl |
 | `--allow-offsite` | off | follow links off the starting host |
+| `--respect-robots` | off | never request a page robots.txt disallows |
+| `--pause` | 0 | least time between two page requests in ms, redirects included |
 | `--quiet` | off | print only the summary |
 
 Writes into `--out`:
@@ -340,6 +342,7 @@ UI-TOOL/
   ui_audit/
     __init__.py      package surface
     crawl.py         same-origin BFS crawl (Playwright sync API)
+    manners.py       robots.txt rules and the pause between page requests
     extract.py       the extraction JS + colour / line-height / element normalisers
     score.py         the four checks and their thresholds
     census.py        component census and purpose inference
