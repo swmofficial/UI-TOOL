@@ -18,6 +18,7 @@ from typing import Any, Callable, Dict, List, Optional, Set
 from urllib.parse import urldefrag, urljoin, urlparse, urlunparse
 
 from .extract import EXTRACT_JS, MAX_ELEMENTS_PER_PAGE
+from .manners import Manners
 
 #: Never queue these -- they are not pages.
 SKIP_EXTENSIONS = (
@@ -84,12 +85,19 @@ def crawl(
     viewport: Dict[str, int] | None = None,
     same_origin: bool = True,
     on_page: Optional[Callable[[str, int, int], None]] = None,
+    respect_robots: bool = False,
+    pause_ms: int = 0,
+    on_refused: Optional[Callable[[str], None]] = None,
 ) -> List[Dict[str, Any]]:
     """Walk up to ``max_pages`` same-origin pages and extract every visible element.
 
     Returns a list of ``{"url", "title", "elements"}`` dicts. A page that fails to load
     is returned with an ``error`` key and an empty element list rather than aborting the
     crawl -- one dead link should not cost you the audit.
+
+    With ``respect_robots``, pages robots.txt disallows are never requested and are not in
+    the result (``on_refused`` hears about one the crawl was sent to); ``pause_ms`` is the
+    least time between two page requests, redirects included.
     """
     from playwright.sync_api import sync_playwright  # lazy: keeps the package browser-free
 
@@ -105,6 +113,7 @@ def crawl(
         context = browser.new_context(viewport=viewport)
         page = context.new_page()
         page.set_default_timeout(timeout_ms)
+        manners = Manners(context, page, respect_robots, pause_ms) if respect_robots or pause_ms else None
 
         while queue and len(pages) < max_pages:
             url = queue.popleft()
@@ -138,11 +147,21 @@ def crawl(
                             continue
                         if not is_crawlable(candidate, start_url, same_origin):
                             continue
+                        if manners and not manners.allowed(candidate):
+                            seen.add(candidate)
+                            continue
                         seen.add(candidate)
                         queue.append(candidate)
             except Exception as exc:  # noqa: BLE001 -- one bad page must not end the crawl
                 record["error"] = "{}: {}".format(type(exc).__name__, exc)
 
+            if manners:
+                manners.touch()
+                if manners.refused:  # robots.txt said no: not a page of this audit
+                    if on_refused:
+                        on_refused(manners.refused[-1])
+                    manners.refused.clear()
+                    continue
             pages.append(record)
 
         context.close()

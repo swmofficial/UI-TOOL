@@ -43,6 +43,13 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--allow-offsite", action="store_true", help="follow links off the starting host"
     )
+    parser.add_argument(
+        "--respect-robots", action="store_true", help="never request a page robots.txt disallows"
+    )
+    parser.add_argument(
+        "--pause", type=int, default=0, metavar="MS",
+        help="least time between two page requests in ms (default: 0)",
+    )
     parser.add_argument("--quiet", action="store_true", help="only print the summary")
     parser.add_argument("--version", action="version", version="ui_audit " + __version__)
     return parser
@@ -74,6 +81,9 @@ def main(argv: Optional[List[str]] = None) -> int:
         headless=not args.headed,
         same_origin=not args.allow_offsite,
         on_page=progress,
+        respect_robots=args.respect_robots,
+        pause_ms=max(0, args.pause),
+        on_refused=lambda url: print("robots.txt disallows {}".format(url), file=sys.stderr),
     )
 
     failed = [p for p in pages if p.get("error")]

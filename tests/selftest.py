@@ -26,6 +26,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from ui_audit.census import build_census  # noqa: E402
 from ui_audit.extract import element  # noqa: E402
+from ui_audit.manners import allows, parse_robots  # noqa: E402
 from ui_audit.report import render_html, write_report  # noqa: E402
 from ui_audit.schema import (  # noqa: E402
     CONTRACT_FIELDS,
@@ -726,6 +727,23 @@ def main() -> int:
         check("a clean site renders without findings", "No UI findings" in empty_html)
     finally:
         shutil.rmtree(out_dir, ignore_errors=True)
+
+    print("")
+    print("robots.txt rules")
+    site = "https://example.test"
+    star = "User-agent: other\nDisallow: /\n\nUser-agent: *\nDisallow: /private/  # staff\n"
+    check("the * group applies", not allows(parse_robots(star), site + "/private/a"))
+    check("another agent's group does not", allows(parse_robots(star), site + "/about"))
+    check("our own group replaces *",
+          allows(parse_robots(star + "User-agent: ui_audit\nDisallow: /x\n"), site + "/private/a"))
+    rules = parse_robots("User-agent: *\nDisallow: /a\nAllow: /a/ok\nDisallow: /*.pdf$\nDisallow: /t\nAllow: /t\nDisallow:\n")
+    check("the longest rule wins",
+          allows(rules, site + "/a/ok/1") and not allows(rules, site + "/a/no"))
+    check("Allow wins a tie", allows(rules, site + "/t"))
+    check("* and $ are understood",
+          not allows(rules, site + "/d/x.pdf") and allows(rules, site + "/d/x.pdf?v=1"))
+    check("an empty Disallow allows everything",
+          allows(parse_robots("User-agent: *\nDisallow:\n"), site + "/any"))
 
     print("")
     print("-" * 60)
